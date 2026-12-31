@@ -13,6 +13,26 @@ const app = express();
 const PORT = process.env.PORT || 10000;
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-in-render';
 const COOKIE_NAME = 'cms_admin_token';
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+const ALLOWED_ORIGINS = [
+  'https://hemrajtimilsaina.com.np',
+  'https://www.hemrajtimilsaina.com.np',
+  'https://hemrajtimilsainabackend-1.onrender.com',
+];
+
+function getCookieOptions(includeMaxAge = false) {
+  const opts = {
+    httpOnly: true,
+    sameSite: IS_PROD ? 'none' : 'lax',
+    secure: IS_PROD,
+    path: '/',
+  };
+  if (includeMaxAge) {
+    opts.maxAge = 7 * 24 * 60 * 60 * 1000;
+  }
+  return opts;
+}
 
 // Cloudinary config
 cloudinary.config({
@@ -23,7 +43,15 @@ cloudinary.config({
 
 // Middleware
 app.set('trust proxy', 1);
-app.use(cors({ origin: true, credentials: true }));
+app.use(
+  cors({
+    origin(origin, cb) {
+      if (!origin || ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
+      return cb(new Error('Not allowed by CORS'));
+    },
+    credentials: true,
+  })
+);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
@@ -210,22 +238,12 @@ app.post('/api/auth/login', (req, res) => {
 
   const token = jwt.sign(profile, JWT_SECRET, { expiresIn: '7d' });
 
-  res.cookie(COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    maxAge: 7 * 24 * 60 * 60 * 1000,
-  });
-
+  res.cookie(COOKIE_NAME, token, getCookieOptions(true));
   res.json({ authenticated: true, admin: profile });
 });
 
 app.post('/api/auth/logout', (req, res) => {
-  res.clearCookie(COOKIE_NAME, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-  });
+  res.clearCookie(COOKIE_NAME, getCookieOptions(false));
   res.json({ authenticated: false });
 });
 
@@ -396,7 +414,7 @@ app.use('/api', (req, res) => {
   res.status(404).json({ error: 'API route not found.' });
 });
 
-// JSON error handler for Multer / malformed JSON
+// JSON error handler for Multer / CORS / malformed JSON
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
     return res.status(400).json({ error: `Upload error: ${err.message}` });
