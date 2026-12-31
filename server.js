@@ -178,6 +178,15 @@ async function seedInitialDataIfEmpty() {
   ]);
 }
 
+// Health check
+app.get('/api/health', (req, res) => {
+  res.json({
+    ok: true,
+    dbState: mongoose.connection.readyState,
+    envConfigured: Boolean(process.env.ADMIN_ID && process.env.ADMIN_PASSWORD),
+  });
+});
+
 // Auth Routes
 app.post('/api/auth/login', (req, res) => {
   const { adminId, password } = req.body || {};
@@ -382,10 +391,31 @@ app.delete('/api/items/:id', requireAdmin, async (req, res) => {
   }
 });
 
+// Ensure unknown /api/* routes return JSON, never index.html
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'API route not found.' });
+});
+
+// JSON error handler for Multer / malformed JSON
+app.use((err, req, res, next) => {
+  if (err instanceof multer.MulterError) {
+    return res.status(400).json({ error: `Upload error: ${err.message}` });
+  }
+  if (err && req.originalUrl.startsWith('/api')) {
+    return res.status(err.status || 400).json({ error: err.message || 'Request failed.' });
+  }
+  next(err);
+});
+
 // SPA fallback
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
+
+if (!process.env.MONGODB_URI) {
+  console.error('Missing MONGODB_URI environment variable.');
+  process.exit(1);
+}
 
 mongoose
   .connect(process.env.MONGODB_URI)
