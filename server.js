@@ -57,7 +57,7 @@ app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 app.use(express.static(path.join(__dirname, 'public')));
 
-// MongoDB Schema
+// MongoDB Schema for dynamic items
 const sectionItemSchema = new mongoose.Schema(
   {
     section: {
@@ -92,10 +92,39 @@ const sectionItemSchema = new mongoose.Schema(
 
 const SectionItem = mongoose.model('SectionItem', sectionItemSchema);
 
+// MongoDB Schema for editable site titles, static item overrides, hidden static keys, and contact info
+const siteConfigSchema = new mongoose.Schema(
+  {
+    key: { type: String, required: true, unique: true, default: 'main' },
+    contact: {
+      email: { type: String, default: 'hemrajtimilsaina85@gmail.com' },
+      phone: { type: String, default: '+977 9745602895' },
+      tempAddressEn: { type: String, default: 'Pokhara, Kaski, Gandaki Province' },
+      tempAddressNe: { type: String, default: 'पोखरा, कास्की, गण्डकी प्रदेश' },
+      permAddressEn: { type: String, default: 'Panchadewal Binayak - 1, Achham, Sudurpashchim' },
+      permAddressNe: { type: String, default: 'पञ्चदेवल विनायक - १, अछाम, सुदूरपश्चिम' },
+      plus2CollegeEn: { type: String, default: 'The Times International College, Dillibazar, Kathmandu' },
+      plus2CollegeNe: { type: String, default: 'द टाइम्स इन्टरनेसनल कलेज, डिल्लीबजार, काठमाडौँ' },
+      facebookUrl: { type: String, default: 'https://www.facebook.com/profile.php?id=61552085494224' },
+      tiktokUrl: { type: String, default: 'https://www.tiktok.com/@htiimilsaina?_r=1&_t=ZS-9Bsf25twWIv' },
+      instituteUrl: { type: String, default: 'https://www.facebook.com/people/Ab-Initio-Institute-of-Law/61575636467426/' },
+    },
+    translations: {
+      en: { type: mongoose.Schema.Types.Mixed, default: {} },
+      ne: { type: mongoose.Schema.Types.Mixed, default: {} },
+    },
+    hiddenStaticKeys: { type: [String], default: [] },
+    staticMediaOverrides: { type: mongoose.Schema.Types.Mixed, default: {} },
+  },
+  { timestamps: true }
+);
+
+const SiteConfig = mongoose.model('SiteConfig', siteConfigSchema);
+
 // Multer memory storage (supports images & videos)
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 100 * 1024 * 1024 }, // 100MB
+  limits: { fileSize: 100 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
     const ok = file.mimetype.startsWith('image/') || file.mimetype.startsWith('video/');
     if (!ok) return cb(new Error('Only image and video files are allowed.'));
@@ -159,51 +188,12 @@ function requireAdmin(req, res, next) {
   }
 }
 
-// Seed starter items once if collection is empty
-async function seedInitialDataIfEmpty() {
-  const count = await SectionItem.countDocuments();
-  if (count > 0) return;
-
-  await SectionItem.insertMany([
-    {
-      section: 'about',
-      category: 'general',
-      tagEn: 'Founder',
-      tagNe: 'संस्थापक',
-      titleEn: 'Ab Initio Institute of Law',
-      titleNe: 'Ab Initio Institute of Law',
-      infoEn: 'BA.LL.B. at Gandaki University • +2 in Law at The Times International College • SEE at Shree Jalpeshwory SS',
-      infoNe: 'गण्डकी विश्वविद्यालयमा बी.ए.एल.एल.बी. • द टाइम्स इन्टरनेसनल कलेजमा कानुनमा +२ • श्री जल्प्ेश्वरी मा.वि.मा एस.ई.ई.',
-      linkUrl: 'https://www.facebook.com/people/Ab-Initio-Institute-of-Law/61575636467426/',
-      mediaType: 'none',
-      order: 1,
-    },
-    {
-      section: 'activity',
-      category: 'institute',
-      tagEn: 'Milestone',
-      tagNe: 'उपलब्धि',
-      titleEn: 'Legal Mentorship & Entrance Guidance',
-      titleNe: 'कानुनी मार्गदर्शन र प्रवेश तयारी',
-      infoEn: 'Structured legal teaching, constitutional reasoning, and student mentorship in Pokhara.',
-      infoNe: 'पोखरामा व्यवस्थित कानुनी शिक्षण, संवैधानिक तर्क र विद्यार्थी मार्गदर्शन।',
-      mediaType: 'none',
-      order: 1,
-    },
-    {
-      section: 'gallery',
-      category: 'institute',
-      tagEn: 'Ab Initio Institute',
-      tagNe: 'संस्था',
-      titleEn: 'B.A. LL.B. Entrance Preparation',
-      titleNe: 'बी.ए.एल.एल.बी. प्रवेश तयारी',
-      infoEn: 'Naya Bazar, Pokhara',
-      infoNe: 'नयाँबजार, पोखरा',
-      mediaUrl: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=900&q=80',
-      mediaType: 'image',
-      order: 1,
-    },
-  ]);
+async function getOrCreateConfig() {
+  let cfg = await SiteConfig.findOne({ key: 'main' });
+  if (!cfg) {
+    cfg = await SiteConfig.create({ key: 'main' });
+  }
+  return cfg;
 }
 
 // Health check
@@ -267,6 +257,86 @@ app.get('/api/auth/me', (req, res) => {
   }
 });
 
+// Public Site Config Read API
+app.get('/api/config', async (req, res) => {
+  try {
+    const config = await getOrCreateConfig();
+    res.json({ config });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load site configuration.' });
+  }
+});
+
+// Admin Site Config Update API (titles, bilingual text, contact, hidden static keys, media overrides)
+app.put('/api/config', requireAdmin, async (req, res) => {
+  try {
+    const config = await getOrCreateConfig();
+    const { contact, translations, hiddenStaticKeys, staticMediaOverrides } = req.body || {};
+
+    if (contact && typeof contact === 'object') {
+      config.contact = {
+        ...(config.contact?.toObject ? config.contact.toObject() : config.contact || {}),
+        ...contact,
+      };
+    }
+
+    if (translations && typeof translations === 'object') {
+      const currentEn = config.translations?.en || {};
+      const currentNe = config.translations?.ne || {};
+      config.translations = {
+        en: { ...currentEn, ...(translations.en || {}) },
+        ne: { ...currentNe, ...(translations.ne || {}) },
+      };
+      config.markModified('translations');
+    }
+
+    if (Array.isArray(hiddenStaticKeys)) {
+      config.hiddenStaticKeys = [...new Set(hiddenStaticKeys.map(String))];
+    }
+
+    if (staticMediaOverrides && typeof staticMediaOverrides === 'object') {
+      config.staticMediaOverrides = {
+        ...(config.staticMediaOverrides || {}),
+        ...staticMediaOverrides,
+      };
+      config.markModified('staticMediaOverrides');
+    }
+
+    await config.save();
+    res.json({ config });
+  } catch (err) {
+    console.error('Config update error:', err);
+    res.status(500).json({ error: 'Failed to update site configuration.' });
+  }
+});
+
+// Admin Static Media Upload API
+app.post('/api/config/static-media/:key', requireAdmin, upload.single('media'), async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'No media file uploaded.' });
+    const key = String(req.params.key || '').trim();
+    if (!key) return res.status(400).json({ error: 'Invalid static key.' });
+
+    const config = await getOrCreateConfig();
+    const overrides = { ...(config.staticMediaOverrides || {}) };
+    const existing = overrides[key];
+    if (existing?.publicId) {
+      await deleteFromCloudinary(existing.publicId, existing.mediaType);
+    }
+
+    const uploaded = await uploadBufferToCloudinary(req.file);
+    overrides[key] = uploaded;
+    config.staticMediaOverrides = overrides;
+    config.markModified('staticMediaOverrides');
+    await config.save();
+
+    res.json({ key, media: uploaded, config });
+  } catch (err) {
+    console.error('Static media upload error:', err);
+    res.status(500).json({ error: err.message || 'Failed to upload static media.' });
+  }
+});
+
 // Public Read API
 app.get('/api/items', async (req, res) => {
   try {
@@ -281,7 +351,7 @@ app.get('/api/items', async (req, res) => {
   }
 });
 
-// Admin Create API (supports image & video upload via Cloudinary)
+// Admin Create API
 app.post('/api/items', requireAdmin, upload.single('media'), async (req, res) => {
   try {
     const {
@@ -338,7 +408,7 @@ app.post('/api/items', requireAdmin, upload.single('media'), async (req, res) =>
   }
 });
 
-// Admin Update API (editable all bilingual fields + optional media replace or remove)
+// Admin Update API
 app.put('/api/items/:id', requireAdmin, upload.single('media'), async (req, res) => {
   try {
     const item = await SectionItem.findById(req.params.id);
@@ -414,7 +484,7 @@ app.use('/api', (req, res) => {
   res.status(404).json({ error: 'API route not found.' });
 });
 
-// JSON error handler for Multer / CORS / malformed JSON
+// JSON error handler
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
     return res.status(400).json({ error: `Upload error: ${err.message}` });
@@ -439,7 +509,7 @@ mongoose
   .connect(process.env.MONGODB_URI)
   .then(async () => {
     console.log('Connected to MongoDB');
-    await seedInitialDataIfEmpty();
+    await getOrCreateConfig();
     app.listen(PORT, () => console.log(`Server listening on port ${PORT}`));
   })
   .catch((err) => {
