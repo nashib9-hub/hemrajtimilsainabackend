@@ -92,6 +92,20 @@ const sectionItemSchema = new mongoose.Schema(
 
 const SectionItem = mongoose.model('SectionItem', sectionItemSchema);
 
+// MongoDB Schema for visitor inquiries / messages
+const inquirySchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    email: { type: String, required: true, trim: true },
+    subject: { type: String, required: true, trim: true },
+    message: { type: String, required: true, trim: true },
+    read: { type: Boolean, default: false },
+  },
+  { timestamps: true }
+);
+
+const Inquiry = mongoose.model('Inquiry', inquirySchema);
+
 // MongoDB Schema for editable site titles, static item overrides, hidden static keys, and contact info
 const siteConfigSchema = new mongoose.Schema(
   {
@@ -254,6 +268,51 @@ app.get('/api/auth/me', (req, res) => {
     });
   } catch {
     return res.json({ authenticated: false, admin: null });
+  }
+});
+
+// Visitor Inquiry Routes
+app.post('/api/inquiries', async (req, res) => {
+  try {
+    const { name, email, subject, message } = req.body || {};
+    if (!name?.trim() || !email?.trim() || !subject?.trim() || !message?.trim()) {
+      return res.status(400).json({ error: 'All fields are required.' });
+    }
+
+    const inquiry = await Inquiry.create({
+      name: name.trim(),
+      email: email.trim(),
+      subject: subject.trim(),
+      message: message.trim(),
+    });
+    res.status(201).json({ inquiry });
+  } catch (err) {
+    console.error('Inquiry create error:', err);
+    res.status(500).json({ error: 'Failed to save message.' });
+  }
+});
+
+app.get('/api/inquiries', requireAdmin, async (req, res) => {
+  try {
+    const inquiries = await Inquiry.find().sort({ createdAt: -1 }).lean();
+    res.json({ inquiries });
+  } catch (err) {
+    console.error('Inquiry list error:', err);
+    res.status(500).json({ error: 'Failed to load messages.' });
+  }
+});
+
+app.delete('/api/inquiries/:id', requireAdmin, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid message ID.' });
+    }
+    const deleted = await Inquiry.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ error: 'Message not found.' });
+    res.json({ deleted: true, id: req.params.id });
+  } catch (err) {
+    console.error('Inquiry delete error:', err);
+    res.status(500).json({ error: 'Failed to delete message.' });
   }
 });
 
