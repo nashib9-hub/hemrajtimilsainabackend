@@ -1,0 +1,30 @@
+# Exported from Render on 2026-12-31T03:48:08Z
+version: "1"
+projects:
+  - name: hemraj
+    environments:
+      - name: Production
+        services:
+          - type: web
+            name: hemrajtimilsainabackend
+            runtime: node
+            repo: https://github.com/nashib9-hub/hemrajtimilsainabackend
+            plan: free
+            region: singapore
+            buildCommand: npm install
+            startCommand: npm start
+            envVars:
+              - key: CLOUDINARY_API_SECRET
+                sync: false
+              - key: CLOUDINARY_API_KEY
+                sync: false
+              - key: CLOUDINARY_CLOUD_NAME
+                sync: false
+              - key: MONGODB_URI
+                sync: false
+              - key: JWT_SECRET
+                sync: false
+              - key: ADMIN_PASSWORD
+                sync: false
+              - key: ADMIN_ID
+                sync: false
